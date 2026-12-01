@@ -1,0 +1,4 @@
+tenure,MonthlyCharges,Contract,PaymentMethod,SeniorCitizen,Partner,Dependents,PhoneService,MultipleLines,InternetService,OnlineSecurity,OnlineBackup,DeviceProtection,TechSupport,StreamingTV,StreamingMovies,PaperlessBilling,TotalCharges
+12,70,Month-to-month,Electronic check,0,1,0,1,0,Fiber optic,0,1,0,0,1,0,1,845.5
+24,45,One year,Mailed check,0,0,0,1,0,DSL,1,0,1,1,0,0,0,1080.0
+60,110,Two year,Credit card (automatic),1,1,1,1,1,Fiber optic,1,1,1,1,1,1,1,6600.0

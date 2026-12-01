@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ChurnPulse AI · Prediction Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            min-height: 100vh;
+        }
+        .navbar-glass {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+        }
+        .dash-card {
+            background: #1e293b;
+            border: 1px solid rgba(148, 163, 184, 0.15);
+            border-radius: 0.9rem;
+        }
+        .kpi-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 0.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.25rem;
+        }
+        .table-dark-custom {
+            --bs-table-bg: transparent;
+            --bs-table-color: #e2e8f0;
+            --bs-table-border-color: rgba(148, 163, 184, 0.14);
+            --bs-table-hover-bg: rgba(99, 102, 241, 0.08);
+            font-size: 0.84rem;
+        }
+        .table-dark-custom thead th {
+            background: #0f172a;
+            color: #94a3b8;
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 0.72rem;
+            letter-spacing: 0.04em;
+            white-space: nowrap;
+            position: sticky;
+            top: 0;
+            z-index: 2;
+        }
+        .prob-bar-wrap {
+            width: 90px;
+            height: 7px;
+            background: rgba(148, 163, 184, 0.2);
+            border-radius: 999px;
+            overflow: hidden;
+            display: inline-block;
+            vertical-align: middle;
+            margin-right: 6px;
+        }
+        .prob-bar-fill {
+            height: 100%;
+            border-radius: 999px;
+        }
+        .filter-pill.active {
+            background-color: #6366f1 !important;
+            border-color: #6366f1 !important;
+            color: #fff !important;
+        }
+        .text-muted-light {
+            color: #94a3b8 !important;
+        }
+    </style>
+</head>
+<body>
+<nav class="navbar navbar-expand-lg navbar-dark navbar-glass sticky-top">
+    <div class="container-fluid px-4">
+        <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="/">
+            <span class="badge bg-primary rounded-3 p-2"><i class="bi bi-graph-up-arrow"></i></span>
+            <span>ChurnPulse <span class="text-info">AI</span></span>
+        </a>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="/simulator" class="btn btn-sm btn-outline-info">
+                <i class="bi bi-sliders me-1"></i> What-If Simulator
+            </a>
+            <a href="/download_predictions?risk=high" class="btn btn-sm btn-outline-danger">
+                <i class="bi bi-exclamation-octagon me-1"></i> Export High-Risk ({{ high_risk_count }})
+            </a>
+            <a href="/download_predictions" class="btn btn-sm btn-success">
+                <i class="bi bi-download me-1"></i> Export Full CSV ({{ total_rows }})
+            </a>
+            <a href="/" class="btn btn-sm btn-outline-light">
+                <i class="bi bi-arrow-left me-1"></i> New Analysis
+            </a>
+        </div>
+    </div>
+</nav>
+
+<div class="container-fluid px-4 py-4">
+    <!-- Header Info -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h1 class="h4 fw-bold text-white mb-1">
+                Churn Analytics Dashboard
+                {% if filename %}<span class="text-muted-light fw-normal fs-6 ms-2">· {{ filename }}</span>{% endif %}
+            </h1>
+            <span class="badge bg-primary-subtle text-primary-emphasis border border-primary border-opacity-25">
+                <i class="bi bi-cpu me-1"></i> {{ model_used }}
+            </span>
+        </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-xl-3">
+            <div class="dash-card p-3 h-100 d-flex align-items-center gap-3">
+                <div class="kpi-icon bg-primary bg-opacity-25 text-primary"><i class="bi bi-people-fill"></i></div>
+                <div>
+                    <div class="text-muted-light small">Total Customers</div>
+                    <div class="h4 fw-bold text-white mb-0">{{ total_rows }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="dash-card p-3 h-100 d-flex align-items-center gap-3">
+                <div class="kpi-icon bg-warning bg-opacity-25 text-warning"><i class="bi bi-person-dash-fill"></i></div>
+                <div>
+                    <div class="text-muted-light small">Predicted Churners</div>
+                    <div class="h4 fw-bold text-warning mb-0">{{ churn_count }} <span class="fs-6 fw-normal text-muted-light">({{ churn_rate }}%)</span></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="dash-card p-3 h-100 d-flex align-items-center gap-3">
+                <div class="kpi-icon bg-danger bg-opacity-25 text-danger"><i class="bi bi-fire"></i></div>
+                <div>
+                    <div class="text-muted-light small">High Risk (&ge;70%)</div>
+                    <div class="h4 fw-bold text-danger mb-0">{{ high_risk_count }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="dash-card p-3 h-100 d-flex align-items-center gap-3">
+                <div class="kpi-icon bg-info bg-opacity-25 text-info"><i class="bi bi-speedometer2"></i></div>
+                <div>
+                    <div class="text-muted-light small">Avg Churn Risk</div>
+                    <div class="h4 fw-bold text-info mb-0">{{ avg_prob }}%</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-4">
+            <div class="dash-card p-3 h-100">
+                <h2 class="h6 fw-semibold text-white mb-3"><i class="bi bi-pie-chart me-1 text-info"></i> Risk Tier Breakdown</h2>
+                <div style="height: 220px;"><canvas id="riskChart"></canvas></div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="dash-card p-3 h-100">
+                <h2 class="h6 fw-semibold text-white mb-3"><i class="bi bi-bar-chart me-1 text-primary"></i> Probability Distribution</h2>
+                <div style="height: 220px;"><canvas id="histChart"></canvas></div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="dash-card p-3 h-100">
+                <h2 class="h6 fw-semibold text-white mb-3"><i class="bi bi-stars me-1 text-warning"></i> Top Churn Drivers (%)</h2>
+                <div style="height: 220px;"><canvas id="featChart"></canvas></div>
+            </div>
+        </div>
+    </div>
+
+    {% if preview_truncated %}
+    <div class="alert alert-info bg-info bg-opacity-10 border-info border-opacity-25 text-info-emphasis py-2 d-flex align-items-center gap-2">
+        <i class="bi bi-info-circle-fill"></i>
+        <span>Showing the first <strong>150</strong> rows of <strong>{{ total_rows }}</strong> in the table below. Click <strong>Export Full CSV</strong> above to download all scored customers.</span>
+    </div>
+    {% endif %}
+
+    <!-- Interactive Data Table -->
+    <div class="dash-card p-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div class="d-flex flex-wrap gap-1" id="riskFilters">
+                <button type="button" class="btn btn-sm btn-outline-secondary filter-pill active" data-risk="ALL">All</button>
+                <button type="button" class="btn btn-sm btn-outline-danger filter-pill" data-risk="High Risk">High Risk</button>
+                <button type="button" class="btn btn-sm btn-outline-warning filter-pill" data-risk="Medium Risk">Medium Risk</button>
+                <button type="button" class="btn btn-sm btn-outline-success filter-pill" data-risk="Low Risk">Low Risk</button>
+            </div>
+            <div class="input-group input-group-sm" style="max-width: 280px;">
+                <span class="input-group-text bg-dark border-secondary text-muted-light"><i class="bi bi-search"></i></span>
+                <input id="tableSearch" type="text" class="form-control bg-dark text-white border-secondary" placeholder="Search preview rows..." />
+            </div>
+        </div>
+
+        <div class="table-responsive" style="max-height: 520px; overflow-y: auto;">
+            <table id="resultsTable" class="table table-dark-custom table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        {% for col in preview_cols %}
+                        <th>{{ col }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in preview_rows %}
+                    <tr data-risk="{{ row['risk_level'] }}">
+                        {% for col in preview_cols %}
+                            {% if col == 'risk_level' %}
+                                <td>
+                                    {% if row[col] == 'High Risk' %}
+                                        <span class="badge rounded-pill bg-danger bg-opacity-25 text-danger border border-danger border-opacity-50">High Risk</span>
+                                    {% elif row[col] == 'Medium Risk' %}
+                                        <span class="badge rounded-pill bg-warning bg-opacity-25 text-warning border border-warning border-opacity-50">Medium Risk</span>
+                                    {% else %}
+                                        <span class="badge rounded-pill bg-success bg-opacity-25 text-success border border-success border-opacity-50">Low Risk</span>
+                                    {% endif %}
+                                </td>
+                            {% elif col == 'churn_probability' %}
+                                {% set pct = (row[col] * 100) | round(1) %}
+                                <td class="text-nowrap">
+                                    <div class="prob-bar-wrap">
+                                        <div class="prob-bar-fill {% if pct >= 70 %}bg-danger{% elif pct >= 40 %}bg-warning{% else %}bg-success{% endif %}" style="width: {{ pct }}%;"></div>
+                                    </div>
+                                    <span class="fw-semibold">{{ pct }}%</span>
+                                </td>
+                            {% elif col == 'prediction' %}
+                                <td>
+                                    {% if row[col] == 1 %}
+                                        <span class="text-danger fw-semibold">Churn (1)</span>
+                                    {% else %}
+                                        <span class="text-success">Retain (0)</span>
+                                    {% endif %}
+                                </td>
+                            {% else %}
+                                <td class="text-nowrap">{{ row[col] }}</td>
+                            {% endif %}
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+const riskCounts = {{ risk_counts | tojson }};
+const histCounts = {{ hist_counts | tojson }};
+const topFeatures = {{ top_features | tojson }};
+
+Chart.defaults.color = '#94a3b8';
+Chart.defaults.borderColor = 'rgba(148, 163, 184, 0.12)';
+
+new Chart(document.getElementById('riskChart'), {
+    type: 'doughnut',
+    data: {
+        labels: ['High Risk (≥70%)', 'Medium Risk (40–70%)', 'Low Risk (<40%)'],
+        datasets: [{
+            data: riskCounts,
+            backgroundColor: ['#ef4444', '#f59e0b', '#10b981'],
+            borderWidth: 0
+        }]
+    },
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '65%',
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, padding: 14 } } }
+    }
+});
+
+new Chart(document.getElementById('histChart'), {
+    type: 'bar',
+    data: {
+        labels: ['0–20%', '20–40%', '40–60%', '60–80%', '80–100%'],
+        datasets: [{
+            label: 'Customers',
+            data: histCounts,
+            backgroundColor: ['#10b981', '#34d399', '#f59e0b', '#f97316', '#ef4444'],
+            borderRadius: 6
+        }]
+    },
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true } }
+    }
+});
+
+new Chart(document.getElementById('featChart'), {
+    type: 'bar',
+    data: {
+        labels: topFeatures.labels,
+        datasets: [{
+            label: 'Importance (%)',
+            data: topFeatures.values,
+            backgroundColor: '#6366f1',
+            borderRadius: 5
+        }]
+    },
+    options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { x: { beginAtZero: true } }
+    }
+});
+
+// Client-side search & risk filter
+let activeRisk = 'ALL';
+const searchInput = document.getElementById('tableSearch');
+const rows = document.querySelectorAll('#resultsTable tbody tr');
+
+function filterTable() {
+    const q = searchInput.value.toLowerCase().trim();
+    rows.forEach(tr => {
+        const matchesRisk = activeRisk === 'ALL' || tr.dataset.risk === activeRisk;
+        const matchesText = !q || tr.textContent.toLowerCase().includes(q);
+        tr.style.display = (matchesRisk && matchesText) ? '' : 'none';
+    });
+}
+
+document.querySelectorAll('#riskFilters .filter-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('#riskFilters .filter-pill').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeRisk = btn.dataset.risk;
+        filterTable();
+    });
+});
+searchInput.addEventListener('input', filterTable);
+</script>
+</body>
+</html>

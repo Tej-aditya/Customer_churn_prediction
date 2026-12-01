@@ -1,7 +1,7 @@
 import pathlib
 
 # Base directory of the project
-BASE_DIR = pathlib.Path(__file__).resolve().parents[2]
+BASE_DIR = pathlib.Path(__file__).resolve().parents[1]
 
 # Data directories
 RAW_DATA_PATH = BASE_DIR / "data" / "churn_data.csv"

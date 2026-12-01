@@ -15,11 +15,11 @@ def main():
     # Target column is assumed to be named "Churn" (common in telco datasets)
     if "Churn" not in df.columns:
         raise KeyError("Target column 'Churn' not found in the dataset")
-    y = df["Churn"].map({"Yes": 1, "No": 0}) if df["Churn"].dtype == object else df["Churn"]
+    y = df["Churn"].astype(str).str.strip().map({"Yes": 1, "No": 0, "1": 1, "0": 0}).astype(int)
     X_raw = df.drop(columns=["Churn"])
 
     # Preprocess features
-    X_processed = preprocess(X_raw)
+    X_processed, preprocessor = preprocess(X_raw)
 
     # Save processed data for later use (e.g., API inference)
     save_processed(X_processed, y)
@@ -45,13 +45,12 @@ def main():
     probas = model.predict_proba(X_test)[:, 1]
     print("--- Classification Report ---")
     print(classification_report(y_test, preds))
-    print(f"ROC‑AUC: {roc_auc_score(y_test, probas):.4f}")
+    print(f"ROC-AUC: {roc_auc_score(y_test, probas):.4f}")
 
     # Persist the model and the preprocessing pipeline (ColumnTransformer stored inside model)
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, MODEL_PATH)
-    # No separate encoder needed because pipeline is inside model; keep placeholder for compatibility
-    joblib.dump(None, ENCODER_PATH)
+    joblib.dump(preprocessor, ENCODER_PATH)
     print(f"Model saved to {MODEL_PATH}")
 
 if __name__ == "__main__":

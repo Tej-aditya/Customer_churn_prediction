@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ChurnPulse AI · What-If Simulator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+    <style>
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%);
+            min-height: 100vh;
+            color: #e2e8f0;
+        }
+        .navbar-glass {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+        }
+        .glass-card {
+            background: rgba(30, 41, 59, 0.85);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            border-radius: 1rem;
+        }
+        .form-control, .form-select {
+            background-color: #0f172a;
+            border-color: rgba(148, 163, 184, 0.25);
+            color: #e2e8f0;
+        }
+        .form-control:focus, .form-select:focus {
+            background-color: #0f172a;
+            color: #fff;
+            border-color: #6366f1;
+            box-shadow: 0 0 0 0.2rem rgba(99, 102, 241, 0.25);
+        }
+        .btn-gradient {
+            background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+            border: none;
+            color: #fff;
+            font-weight: 600;
+        }
+        .btn-gradient:hover { opacity: 0.94; color: #fff; }
+        .gauge-circle {
+            width: 150px;
+            height: 150px;
+            border-radius: 50%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto;
+            border: 8px solid #334155;
+            transition: border-color 0.3s ease;
+        }
+        .text-muted-light { color: #94a3b8 !important; }
+    </style>
+</head>
+<body>
+<nav class="navbar navbar-expand-lg navbar-dark navbar-glass sticky-top">
+    <div class="container">
+        <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="/">
+            <span class="badge bg-primary rounded-3 p-2"><i class="bi bi-graph-up-arrow"></i></span>
+            <span>ChurnPulse <span class="text-info">AI</span></span>
+        </a>
+        <div class="d-flex align-items-center gap-2">
+            <a href="/" class="btn btn-sm btn-outline-light"><i class="bi bi-cloud-upload me-1"></i> Batch CSV</a>
+            <a href="/simulator" class="btn btn-sm btn-primary"><i class="bi bi-sliders me-1"></i> What-If Simulator</a>
+            <a href="/docs" class="btn btn-sm btn-outline-secondary text-light">API Docs</a>
+        </div>
+    </div>
+</nav>
+
+<div class="container py-4">
+    <div class="text-center mb-4">
+        <h1 class="h3 fw-bold text-white mb-1">Interactive Customer What-If Simulator</h1>
+        <p class="text-muted-light small mb-0">Adjust customer attributes in real time to see how contract length, support calls, or spend affect churn probability.</p>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="glass-card p-4">
+                <ul class="nav nav-pills mb-4" id="schemaTabs">
+                    <li class="nav-item">
+                        <button class="nav-link active" data-schema="saas" type="button">Subscription / SaaS Model</button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link" data-schema="telco" type="button">Telco Model</button>
+                    </li>
+                </ul>
+
+                <!-- SaaS Form -->
+                <form id="saasForm" class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label small">Age</label>
+                        <input type="number" class="form-control" name="Age" value="34" min="18" max="90" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Gender</label>
+                        <select class="form-select" name="Gender">
+                            <option value="Female">Female</option>
+                            <option value="Male">Male</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Tenure (months)</label>
+                        <input type="number" class="form-control" name="Tenure" value="18" min="0" max="120" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Usage Frequency</label>
+                        <input type="number" class="form-control" name="Usage Frequency" value="12" min="0" max="60" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Support Calls</label>
+                        <input type="number" class="form-control" name="Support Calls" value="5" min="0" max="30" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Payment Delay (days)</label>
+                        <input type="number" class="form-control" name="Payment Delay" value="12" min="0" max="60" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Subscription Type</label>
+                        <select class="form-select" name="Subscription Type">
+                            <option value="Standard">Standard</option>
+                            <option value="Basic">Basic</option>
+                            <option value="Premium">Premium</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Contract Length</label>
+                        <select class="form-select" name="Contract Length">
+                            <option value="Monthly">Monthly</option>
+                            <option value="Quarterly">Quarterly</option>
+                            <option value="Annual">Annual</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Total Spend ($)</label>
+                        <input type="number" class="form-control" name="Total Spend" value="450" min="0" step="10" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Last Interaction (days ago)</label>
+                        <input type="number" class="form-control" name="Last Interaction" value="14" min="0" max="60" />
+                    </div>
+                </form>
+
+                <!-- Telco Form -->
+                <form id="telcoForm" class="row g-3 d-none">
+                    <div class="col-md-4">
+                        <label class="form-label small">Tenure (months)</label>
+                        <input type="number" class="form-control" name="tenure" value="12" min="0" max="72" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Monthly Charges ($)</label>
+                        <input type="number" class="form-control" name="MonthlyCharges" value="75" min="15" max="150" step="0.5" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Total Charges ($)</label>
+                        <input type="number" class="form-control" name="TotalCharges" value="900" min="0" step="10" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Contract</label>
+                        <select class="form-select" name="Contract">
+                            <option value="Month-to-month">Month-to-month</option>
+                            <option value="One year">One year</option>
+                            <option value="Two year">Two year</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Internet Service</label>
+                        <select class="form-select" name="InternetService">
+                            <option value="Fiber optic">Fiber optic</option>
+                            <option value="DSL">DSL</option>
+                            <option value="No">No</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Payment Method</label>
+                        <select class="form-select" name="PaymentMethod">
+                            <option value="Electronic check">Electronic check</option>
+                            <option value="Mailed check">Mailed check</option>
+                            <option value="Bank transfer (automatic)">Bank transfer (automatic)</option>
+                            <option value="Credit card (automatic)">Credit card (automatic)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Tech Support</label>
+                        <select class="form-select" name="TechSupport">
+                            <option value="0">No</option>
+                            <option value="1">Yes</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Online Security</label>
+                        <select class="form-select" name="OnlineSecurity">
+                            <option value="0">No</option>
+                            <option value="1">Yes</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Senior Citizen</label>
+                        <select class="form-select" name="SeniorCitizen">
+                            <option value="0">No</option>
+                            <option value="1">Yes</option>
+                        </select>
+                    </div>
+                    <input type="hidden" name="Partner" value="1" />
+                    <input type="hidden" name="Dependents" value="0" />
+                    <input type="hidden" name="PhoneService" value="1" />
+                    <input type="hidden" name="MultipleLines" value="0" />
+                    <input type="hidden" name="OnlineBackup" value="0" />
+                    <input type="hidden" name="DeviceProtection" value="0" />
+                    <input type="hidden" name="StreamingTV" value="1" />
+                    <input type="hidden" name="StreamingMovies" value="0" />
+                    <input type="hidden" name="PaperlessBilling" value="1" />
+                </form>
+
+                <button id="simulateBtn" class="btn btn-gradient w-100 mt-4 py-2">
+                    <i class="bi bi-lightning-charge-fill me-1"></i> Simulate Churn Risk
+                </button>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="glass-card p-4 h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <h2 class="h6 fw-semibold text-white mb-3"><i class="bi bi-speedometer2 me-1 text-info"></i> Live Risk Assessment</h2>
+                    <div id="gaugeCircle" class="gauge-circle my-3">
+                        <div id="probText" class="h2 fw-bold text-white mb-0">—</div>
+                        <small class="text-muted-light">Churn Prob</small>
+                    </div>
+                    <div class="text-center mb-3">
+                        <span id="riskBadge" class="badge rounded-pill bg-secondary px-3 py-2">Ready to Simulate</span>
+                    </div>
+                </div>
+
+                <div class="border-top border-secondary border-opacity-25 pt-3">
+                    <h3 class="h6 fw-semibold text-white mb-2"><i class="bi bi-lightbulb text-warning me-1"></i> Retention Playbook</h3>
+                    <ul id="recList" class="small text-muted-light mb-0 ps-3">
+                        <li>Click <strong>Simulate Churn Risk</strong> to get tailored retention actions.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let activeSchema = 'saas';
+const saasForm = document.getElementById('saasForm');
+const telcoForm = document.getElementById('telcoForm');
+
+document.querySelectorAll('#schemaTabs .nav-link').forEach(tab => {
+    tab.addEventListener('click', () => {
+        document.querySelectorAll('#schemaTabs .nav-link').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        activeSchema = tab.dataset.schema;
+        if (activeSchema === 'saas') {
+            saasForm.classList.remove('d-none');
+            telcoForm.classList.add('d-none');
+        } else {
+            telcoForm.classList.remove('d-none');
+            saasForm.classList.add('d-none');
+        }
+        runSimulation();
+    });
+});
+
+async function runSimulation() {
+    const form = activeSchema === 'saas' ? saasForm : telcoForm;
+    const fd = new FormData(form);
+    const features = {};
+    for (const [k, v] of fd.entries()) {
+        const num = Number(v);
+        features[k] = (v !== '' && !isNaN(num)) ? num : v;
+    }
+
+    const res = await fetch('/api/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ schema_type: activeSchema, features })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+        document.getElementById('probText').textContent = 'Err';
+        document.getElementById('riskBadge').textContent = data.detail || 'Error';
+        return;
+    }
+
+    document.getElementById('probText').textContent = data.probability_pct + '%';
+    const gauge = document.getElementById('gaugeCircle');
+    const badge = document.getElementById('riskBadge');
+
+    if (data.risk_level === 'High Risk') {
+        gauge.style.borderColor = '#ef4444';
+        badge.className = 'badge rounded-pill bg-danger px-3 py-2';
+    } else if (data.risk_level === 'Medium Risk') {
+        gauge.style.borderColor = '#f59e0b';
+        badge.className = 'badge rounded-pill bg-warning text-dark px-3 py-2';
+    } else {
+        gauge.style.borderColor = '#10b981';
+        badge.className = 'badge rounded-pill bg-success px-3 py-2';
+    }
+    badge.textContent = data.risk_level + (data.prediction === 1 ? ' · Likely to Churn' : ' · Likely to Retain');
+
+    const recList = document.getElementById('recList');
+    recList.innerHTML = data.recommendations.map(r => `<li class="mb-1">${r}</li>`).join('');
+}
+
+document.getElementById('simulateBtn').addEventListener('click', runSimulation);
+runSimulation();
+</script>
+</body>
+</html>

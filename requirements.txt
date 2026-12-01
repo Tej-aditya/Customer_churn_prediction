@@ -5,6 +5,7 @@ xgboost
 shap
 fastapi
 uvicorn[standard]
-alibi-detect
 pydantic
 python-dotenv
+python-multipart
+jinja2
