@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ChurnPulse AI · History &amp; Drift Monitor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            min-height: 100vh;
+        }
+        .navbar-glass {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+        }
+        .dash-card {
+            background: #1e293b;
+            border: 1px solid rgba(148, 163, 184, 0.15);
+            border-radius: 0.9rem;
+        }
+        .table-dark-custom {
+            --bs-table-bg: transparent;
+            --bs-table-color: #e2e8f0;
+            --bs-table-border-color: rgba(148, 163, 184, 0.14);
+            --bs-table-hover-bg: rgba(99, 102, 241, 0.08);
+            font-size: 0.85rem;
+        }
+        .table-dark-custom thead th {
+            background: #0f172a;
+            color: #94a3b8;
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 0.72rem;
+            letter-spacing: 0.04em;
+        }
+        .text-muted-light { color: #94a3b8 !important; }
+    </style>
+</head>
+<body>
+<nav class="navbar navbar-expand-lg navbar-dark navbar-glass sticky-top">
+    <div class="container-fluid px-4">
+        <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="/">
+            <span class="badge bg-primary rounded-3 p-2"><i class="bi bi-graph-up-arrow"></i></span>
+            <span>ChurnPulse <span class="text-info">AI</span></span>
+        </a>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="/" class="btn btn-sm btn-outline-light"><i class="bi bi-cloud-upload me-1"></i> Batch CSV</a>
+            <a href="/simulator" class="btn btn-sm btn-outline-info"><i class="bi bi-sliders me-1"></i> What-If Simulator</a>
+            <a href="/history" class="btn btn-sm btn-primary"><i class="bi bi-activity me-1"></i> History &amp; Drift</a>
+            <a href="/docs" class="btn btn-sm btn-outline-secondary text-light">API Docs</a>
+        </div>
+    </div>
+</nav>
+
+<div class="container-fluid px-4 py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="h4 fw-bold text-white mb-1">Prediction History &amp; Data Drift Monitor</h1>
+            <p class="text-muted-light small mb-0">Audit log of scored batches, churn rate trends, and KS-test feature drift alerts.</p>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="dash-card p-3 text-center">
+                <div class="small text-muted-light">Batches Scored</div>
+                <div class="h4 fw-bold text-white mb-0">{{ summary.total_runs }}</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="dash-card p-3 text-center">
+                <div class="small text-muted-light">Total Customers Scored</div>
+                <div class="h4 fw-bold text-info mb-0">{{ summary.total_customers }}</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="dash-card p-3 text-center">
+                <div class="small text-muted-light">Avg Batch Churn Rate</div>
+                <div class="h4 fw-bold text-warning mb-0">{{ summary.avg_churn_rate }}%</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="dash-card p-3 text-center">
+                <div class="small text-muted-light">Drift Alerts</div>
+                <div class="h4 fw-bold {% if summary.drift_alerts > 0 %}text-danger{% else %}text-success{% endif %} mb-0">{{ summary.drift_alerts }}</div>
+            </div>
+        </div>
+    </div>
+
+    {% if runs %}
+    <div class="dash-card p-3 mb-4">
+        <h2 class="h6 fw-semibold text-white mb-3"><i class="bi bi-graph-up text-info me-1"></i> Churn Rate &amp; Drift Score Trend</h2>
+        <div style="height: 220px;"><canvas id="trendChart"></canvas></div>
+    </div>
+    {% endif %}
+
+    <div class="dash-card p-3">
+        <h2 class="h6 fw-semibold text-white mb-3"><i class="bi bi-clock-history text-primary me-1"></i> Batch Audit Log</h2>
+        {% if not runs %}
+        <div class="text-center text-muted-light py-4">
+            No prediction runs logged yet. <a href="/" class="text-info">Upload a CSV</a> to start tracking history and drift.
+        </div>
+        {% else %}
+        <div class="table-responsive">
+            <table class="table table-dark-custom table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Dataset</th>
+                        <th>Model</th>
+                        <th>Rows</th>
+                        <th>Churn Rate</th>
+                        <th>Revenue at Risk</th>
+                        <th>Batch AUC</th>
+                        <th>Drift Status</th>
+                        <th>Drifted Features</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in runs %}
+                    <tr>
+                        <td class="text-nowrap text-muted-light">{{ r.created_at }}</td>
+                        <td class="fw-semibold text-white">{{ r.filename }}</td>
+                        <td><span class="badge bg-primary bg-opacity-25 text-primary-emphasis">{{ r.model_used }}</span></td>
+                        <td>{{ "{:,}".format(r.total_rows) }}</td>
+                        <td class="fw-semibold text-warning">{{ r.churn_rate }}%</td>
+                        <td class="text-danger fw-semibold">${{ "{:,.0f}".format(r.revenue_at_risk) }}</td>
+                        <td>{{ r.roc_auc if r.roc_auc is not none else "—" }}</td>
+                        <td>
+                            {% if r.drift_status == "High Drift" %}
+                                <span class="badge bg-danger">High Drift ({{ r.drift_score }})</span>
+                            {% elif r.drift_status == "Moderate Drift" %}
+                                <span class="badge bg-warning text-dark">Moderate Drift ({{ r.drift_score }})</span>
+                            {% elif r.drift_status == "Stable" %}
+                                <span class="badge bg-success">Stable ({{ r.drift_score }})</span>
+                            {% else %}
+                                <span class="badge bg-secondary">{{ r.drift_status }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="small text-muted-light">
+                            {% if r.drifted_features %}{{ r.drifted_features | join(", ") }}{% else %}None{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+{% if runs %}
+<script>
+const trendLabels = {{ trend_labels | tojson }};
+const trendChurn = {{ trend_churn | tojson }};
+const trendDrift = {{ trend_drift | tojson }};
+Chart.defaults.color = '#94a3b8';
+Chart.defaults.borderColor = 'rgba(148, 163, 184, 0.12)';
+
+new Chart(document.getElementById('trendChart'), {
+    type: 'line',
+    data: {
+        labels: trendLabels,
+        datasets: [
+            {
+                label: 'Churn Rate (%)',
+                data: trendChurn,
+                borderColor: '#f59e0b',
+                backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                tension: 0.3,
+                fill: true,
+                yAxisID: 'y'
+            },
+            {
+                label: 'Avg KS Drift Score',
+                data: trendDrift,
+                borderColor: '#38bdf8',
+                tension: 0.3,
+                yAxisID: 'y1'
+            }
+        ]
+    },
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+            y: { beginAtZero: true, position: 'left', title: { display: true, text: 'Churn %' } },
+            y1: { beginAtZero: true, max: 1, position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'KS Score' } }
+        }
+    }
+});
+</script>
+{% endif %}
+</body>
+</html>

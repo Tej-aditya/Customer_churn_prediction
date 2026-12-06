@@ -13,8 +13,23 @@ from fastapi.templating import Jinja2Templates
 import io
 import numpy as np
 from src.config import MODEL_PATH, ENCODER_PATH, PROCESSED_DATA_PATH
-from src.explain import compute_shap_values, save_shap_plot
+from src.explain import compute_shap_values, save_shap_plot, explain_instance_top_drivers
 from src.preprocessing import preprocess
+from src.universal_pipeline import (
+    SAAS_PIPELINE_PATH,
+    CUSTOM_PIPELINE_PATH,
+    find_target_column,
+    encode_binary_target,
+    train_universal_pipeline,
+    save_pipeline_artifact,
+)
+from src.monitor import (
+    log_prediction_run,
+    get_prediction_history,
+    compute_drift_report,
+    SAAS_BASELINE_PATH,
+    TELCO_BASELINE_PATH,
+)
 
 app = FastAPI(title="Customer Churn Prediction API")
 
@@ -40,13 +55,9 @@ def preprocess_input(raw_features: dict) -> pd.DataFrame:
     X = preprocess(df, preprocessor=encoder)
     return X
 
-from src.universal_pipeline import (
-    SAAS_PIPELINE_PATH,
-    CUSTOM_PIPELINE_PATH,
-    find_target_column,
-    train_universal_pipeline,
-    save_pipeline_artifact,
-)
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score
+
+REVENUE_COLUMN_CANDIDATES = ["MonthlyCharges", "Total Spend", "TotalCharges", "Balance", "EstimatedSalary"]
 
 TELCO_REQUIRED_COLUMNS = [
     "tenure", "MonthlyCharges", "Contract", "PaymentMethod", "SeniorCitizen",
@@ -69,6 +80,38 @@ async def index(request: Request):
 async def simulator_page(request: Request):
     """Render the interactive single-customer What-If Churn Simulator."""
     return templates.TemplateResponse(request=request, name="simulator.html")
+
+
+@app.get("/history", response_class=HTMLResponse)
+async def history_page(request: Request):
+    """Render Prediction History & Data Drift Monitor."""
+    runs = get_prediction_history(limit=50)
+    total_runs = len(runs)
+    total_customers = sum(r["total_rows"] for r in runs)
+    avg_churn_rate = round(sum(r["churn_rate"] for r in runs) / total_runs, 1) if total_runs else 0.0
+    drift_alerts = sum(1 for r in runs if r["drift_status"] in ("Moderate Drift", "High Drift"))
+
+    ordered = list(reversed(runs))
+    trend_labels = [f"#{r['id']} {r['filename'][:16]}" for r in ordered]
+    trend_churn = [r["churn_rate"] for r in ordered]
+    trend_drift = [r["drift_score"] for r in ordered]
+
+    return templates.TemplateResponse(
+        request=request,
+        name="history.html",
+        context={
+            "runs": runs,
+            "summary": {
+                "total_runs": total_runs,
+                "total_customers": f"{total_customers:,}",
+                "avg_churn_rate": avg_churn_rate,
+                "drift_alerts": drift_alerts,
+            },
+            "trend_labels": trend_labels,
+            "trend_churn": trend_churn,
+            "trend_drift": trend_drift,
+        },
+    )
 
 
 class SimulateRequest(BaseModel):
@@ -213,6 +256,52 @@ def _predict_with_artifact(df_raw: pd.DataFrame, artifact: dict) -> tuple[np.nda
     return probs, preds, artifact.get("model_name", "Universal Churn Model"), top_features
 
 
+@app.get("/api/explain_row/{row_idx}")
+async def explain_row(row_idx: int):
+    """Compute per-customer SHAP reason codes for a row from the latest predictions."""
+    if not LAST_PREDICTIONS_PATH.exists():
+        raise HTTPException(status_code=404, detail="No predictions found")
+    df_all = pd.read_csv(LAST_PREDICTIONS_PATH)
+    if row_idx < 0 or row_idx >= len(df_all):
+        raise HTTPException(status_code=404, detail="Row index out of range")
+
+    row_full = df_all.iloc[[row_idx]].copy()
+    prob = float(row_full["churn_probability"].iloc[0])
+    risk_level = str(row_full["risk_level"].iloc[0])
+
+    drop_pred_cols = ["churn_probability", "prediction", "risk_level", "Churn"]
+    row_features = row_full.drop(columns=drop_pred_cols, errors="ignore")
+    cols_set = set(row_features.columns)
+
+    try:
+        if set(TELCO_REQUIRED_COLUMNS).issubset(cols_set):
+            encoder = load_encoder()
+            X_proc = preprocess(row_features, preprocessor=encoder)
+            model = load_model()
+            drivers = explain_instance_top_drivers(X_proc, model, top_k=6)
+        elif SAAS_PIPELINE_PATH.exists() and set(
+            (saas_art := joblib.load(SAAS_PIPELINE_PATH))["feature_columns"]
+        ).issubset(cols_set):
+            X_row = row_features[saas_art["feature_columns"]]
+            drivers = explain_instance_top_drivers(X_row, saas_art["pipeline"], top_k=6)
+        elif CUSTOM_PIPELINE_PATH.exists() and set(
+            (custom_art := joblib.load(CUSTOM_PIPELINE_PATH))["feature_columns"]
+        ).issubset(cols_set):
+            X_row = row_features[custom_art["feature_columns"]]
+            drivers = explain_instance_top_drivers(X_row, custom_art["pipeline"], top_k=6)
+        else:
+            drivers = []
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Could not explain row: {e}")
+
+    return {
+        "row_idx": row_idx,
+        "probability_pct": round(prob * 100, 1),
+        "risk_level": risk_level,
+        "drivers": drivers,
+    }
+
+
 @app.post("/predict_csv", response_class=HTMLResponse)
 async def predict_csv(request: Request, file: UploadFile = File(...)):
     """Accept any customer churn CSV file, run predictions, and display results."""
@@ -251,6 +340,7 @@ async def predict_csv(request: Request, file: UploadFile = File(...)):
     df_raw.columns = [c.strip() for c in df_raw.columns]
     cols_set = set(df_raw.columns)
 
+    baseline_path = None
     try:
         # 1. Check Telco schema
         if set(TELCO_REQUIRED_COLUMNS).issubset(cols_set):
@@ -262,12 +352,14 @@ async def predict_csv(request: Request, file: UploadFile = File(...)):
             preds = (probs >= 0.5).astype(int)
             model_used = "Telco Churn Model (XGBoost)"
             top_features = _extract_top_features(model, fallback_names=list(X_processed.columns))
+            baseline_path = TELCO_BASELINE_PATH
 
         # 2. Check SaaS / Subscription Master schema
         elif SAAS_PIPELINE_PATH.exists() and set(
             (saas_art := joblib.load(SAAS_PIPELINE_PATH))["feature_columns"]
         ).issubset(cols_set):
             probs, preds, model_used, top_features = _predict_with_artifact(df_raw, saas_art)
+            baseline_path = SAAS_BASELINE_PATH
 
         # 3. Check previously auto-trained custom schema
         elif CUSTOM_PIPELINE_PATH.exists() and set(
@@ -333,6 +425,48 @@ async def predict_csv(request: Request, file: UploadFile = File(...)):
     # Probability histogram bins: 0-20%, 20-40%, 40-60%, 60-80%, 80-100%
     hist_counts, _ = np.histogram(probs, bins=[0.0, 0.2, 0.4, 0.6, 0.8, 1.0001])
 
+    # Revenue-at-Risk calculation
+    revenue_col_name = next((c for c in REVENUE_COLUMN_CANDIDATES if c in df_raw.columns), None)
+    revenue_at_risk = 0.0
+    if revenue_col_name is not None:
+        rev_series = pd.to_numeric(df_raw[revenue_col_name], errors="coerce").fillna(0.0)
+        revenue_at_risk = float(rev_series[preds == 1].sum())
+
+    # Live Batch Evaluation Scorecard (if ground-truth target column is present)
+    batch_metrics = None
+    gt_col = find_target_column(list(df_raw.columns))
+    if gt_col is not None:
+        y_true = encode_binary_target(df_raw[gt_col])
+        valid = y_true.notna()
+        if valid.sum() >= 10 and y_true[valid].nunique() == 2:
+            yt = y_true[valid].astype(int)
+            yp = preds[valid.values]
+            yprob = probs[valid.values]
+            batch_metrics = {
+                "target_col": gt_col,
+                "accuracy": round(float(accuracy_score(yt, yp)) * 100, 1),
+                "precision": round(float(precision_score(yt, yp, zero_division=0)) * 100, 1),
+                "recall": round(float(recall_score(yt, yp, zero_division=0)) * 100, 1),
+                "f1": round(float(f1_score(yt, yp, zero_division=0)) * 100, 1),
+                "roc_auc": round(float(roc_auc_score(yt, yprob)), 4),
+            }
+
+    drift_report = compute_drift_report(df_raw, baseline_path)
+    log_prediction_run(
+        filename=file.filename or "uploaded.csv",
+        model_used=model_used,
+        total_rows=total_rows,
+        churn_count=churn_count,
+        churn_rate=churn_rate,
+        avg_prob=avg_prob,
+        high_risk_count=high_risk_count,
+        revenue_at_risk=round(revenue_at_risk, 2),
+        roc_auc=batch_metrics["roc_auc"] if batch_metrics else None,
+        drift_status=drift_report["status"],
+        drift_score=drift_report["score"],
+        drifted_features=drift_report["drifted_features"],
+    )
+
     preview_df = result_df.head(150).fillna("—")
     preview_cols = list(preview_df.columns)
     preview_rows = preview_df.to_dict(orient="records")
@@ -346,9 +480,15 @@ async def predict_csv(request: Request, file: UploadFile = File(...)):
             "preview_rows": preview_rows,
             "total_rows": f"{total_rows:,}",
             "churn_count": f"{churn_count:,}",
+            "churn_count_raw": churn_count,
             "high_risk_count": f"{high_risk_count:,}",
             "churn_rate": churn_rate,
             "avg_prob": avg_prob,
+            "revenue_at_risk": round(revenue_at_risk, 2),
+            "revenue_at_risk_fmt": f"${revenue_at_risk:,.0f}",
+            "revenue_col_name": revenue_col_name,
+            "batch_metrics": batch_metrics,
+            "drift_report": drift_report,
             "model_used": model_used,
             "preview_truncated": total_rows > 150,
             "risk_counts": [high_risk_count, med_risk_count, low_risk_count],
