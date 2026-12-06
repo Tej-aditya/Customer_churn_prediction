@@ -6,8 +6,8 @@ import pandas as pd
 import shap
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request, UploadFile, File
-from fastapi.responses import JSONResponse, HTMLResponse, FileResponse
+from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
+from fastapi.responses import JSONResponse, HTMLResponse, FileResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 import io
@@ -29,6 +29,11 @@ from src.monitor import (
     compute_drift_report,
     SAAS_BASELINE_PATH,
     TELCO_BASELINE_PATH,
+)
+from src.registry import (
+    get_registry_models,
+    benchmark_and_register,
+    promote_version,
 )
 
 app = FastAPI(title="Customer Churn Prediction API")
@@ -112,6 +117,99 @@ async def history_page(request: Request):
             "trend_drift": trend_drift,
         },
     )
+
+
+@app.get("/registry", response_class=HTMLResponse)
+async def registry_page(request: Request, msg: str | None = None):
+    """Render the Champion vs. Challenger Model Registry."""
+    models = get_registry_models()
+    return templates.TemplateResponse(
+        request=request,
+        name="registry.html",
+        context={"models": models, "message": msg},
+    )
+
+
+@app.post("/registry/retrain", response_class=HTMLResponse)
+async def registry_retrain(
+    request: Request,
+    file: UploadFile = File(...),
+    schema_key: str = Form("auto"),
+):
+    """Train & benchmark 3 Challenger models on an uploaded labeled CSV."""
+    if not file.filename.lower().endswith(".csv"):
+        return templates.TemplateResponse(
+            request=request,
+            name="registry.html",
+            context={"models": get_registry_models(), "error": "Please upload a .csv file."},
+            status_code=400,
+        )
+
+    contents = await file.read()
+    try:
+        text = contents.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = contents.decode("utf-16", errors="replace")
+
+    try:
+        df_raw = pd.read_csv(io.StringIO(text))
+        df_raw.columns = [c.strip() for c in df_raw.columns]
+    except Exception as e:
+        return templates.TemplateResponse(
+            request=request,
+            name="registry.html",
+            context={"models": get_registry_models(), "error": f"CSV parse error: {e}"},
+            status_code=400,
+        )
+
+    target_col = find_target_column(list(df_raw.columns))
+    if target_col is None:
+        return templates.TemplateResponse(
+            request=request,
+            name="registry.html",
+            context={
+                "models": get_registry_models(),
+                "error": "No target column (e.g. 'Churn' or 'Exited') found in CSV.",
+            },
+            status_code=400,
+        )
+
+    resolved_key = schema_key
+    if schema_key == "auto":
+        if SAAS_PIPELINE_PATH.exists():
+            saas_cols = set(joblib.load(SAAS_PIPELINE_PATH)["feature_columns"])
+            resolved_key = "saas" if saas_cols.issubset(set(df_raw.columns)) else "custom"
+        else:
+            resolved_key = "custom"
+
+    try:
+        result = benchmark_and_register(df_raw, target_col=target_col, schema_key=resolved_key)
+    except Exception as e:
+        return templates.TemplateResponse(
+            request=request,
+            name="registry.html",
+            context={"models": get_registry_models(), "error": f"Retrain failed: {e}"},
+            status_code=400,
+        )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="registry.html",
+        context={
+            "models": get_registry_models(),
+            "benchmark_result": result,
+        },
+    )
+
+
+@app.post("/registry/promote/{model_id}")
+async def registry_promote(model_id: int):
+    """Promote or roll back to a specific registered model version."""
+    try:
+        promote_version(model_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return RedirectResponse(url="/registry?msg=Model+version+promoted+to+Champion", status_code=303)
 
 
 class SimulateRequest(BaseModel):
